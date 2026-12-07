@@ -1,0 +1,120 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Show repo files
+        run: |
+          ls -la
+          test -f package.json || { echo "ERROR: package.json not found in repo root. Upload the project files to the main folder."; exit 1; }
+
+      - name: Install dependencies
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund @capacitor/core@^9.1.0 @capacitor/android@^9.1.0 @capacitor/cli@^9.1.0
+
+      - name: Make sure Capacitor config exists
+        run: |
+          if [ ! -f capacitor.config.json ]; then
+            cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.mechtutor.ai",
+            "appName": "MechTutor AI",
+            "webDir": "dist",
+            "backgroundColor": "#0d141b"
+          }
+          JSON
+          fi
+          cat capacitor.config.json
+
+      - name: Build web app
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+        run: npm run build
+
+      - name: Create Android project
+        run: |
+          [ -d android ] || npx cap add android
+          npx cap sync android
+
+      - name: Apply MechTutor logo
+        continue-on-error: true
+        run: |
+          python3 -m venv /tmp/iconvenv
+          /tmp/iconvenv/bin/pip install --quiet pillow
+          cat > make_icons.py <<'PY'
+          import math, os
+          from PIL import Image, ImageDraw
+          GOLD=(213,168,93,255); NAVY=(16,24,32,255)
+          def art(size, bg, scale=1.0, round_=False):
+              S=size*4; im=Image.new('RGBA',(S,S),(0,0,0,0)); d=ImageDraw.Draw(im)
+              k=S/512
+              if bg:
+                  if round_: d.ellipse([0,0,S-1,S-1],fill=NAVY)
+                  else: d.rounded_rectangle([0,0,S-1,S-1],radius=int(112*k),fill=NAVY)
+              def T(x,y): return (S/2+(x-256)*k*scale, S/2+(y-256)*k*scale)
+              pts=[]
+              for i in range(12):
+                  a=2*math.pi*i/12; st=2*math.pi/12
+                  for off,r in [(-0.30,150),(-0.17,190),(0.17,190),(0.30,150)]:
+                      t=a+off*st*1.6
+                      pts.append(T(256+r*math.cos(t),256+r*math.sin(t)))
+              d.polygon(pts,fill=GOLD)
+              c=T(256,256); r=112*k*scale
+              d.ellipse([c[0]-r,c[1]-r,c[0]+r,c[1]+r],fill=NAVY)
+              m=[(196,308),(196,204),(216,204),(256,262),(296,204),(316,204),(316,308),(294,308),(294,240),(256,294),(218,240),(218,308)]
+              d.polygon([T(x,y) for x,y in m],fill=GOLD)
+              return im.resize((size,size),Image.LANCZOS)
+          res='android/app/src/main/res'
+          for dens,sz in {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}.items():
+              out=f'{res}/mipmap-{dens}'
+              art(sz,True).save(f'{out}/ic_launcher.png')
+              art(sz,True,round_=True).save(f'{out}/ic_launcher_round.png')
+              art(sz*108//48,False,scale=0.62).save(f'{out}/ic_launcher_foreground.png')
+          open(f'{res}/values/ic_launcher_background.xml','w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#101820</color>\n</resources>\n')
+          print('icons done')
+          PY
+          /tmp/iconvenv/bin/python make_icons.py
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MechTutor-AI.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MechTutor-AI-apk
+          path: MechTutor-AI.apk
+
+      - name: Publish release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: MechTutor AI APK build ${{ github.run_number }}
+          body: Download MechTutor-AI.apk below, open it on your Android phone and install it.
+          files: MechTutor-AI.apk
