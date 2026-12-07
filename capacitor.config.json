@@ -1,0 +1,7 @@
+{
+  "appId": "com.mechtutor.ai",
+  "appName": "MechTutor AI",
+  "webDir": "dist",
+  "backgroundColor": "#0d141b",
+  "android": { "allowMixedContent": false }
+}

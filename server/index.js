@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { demoLesson, normalizeLesson, lessonToText } from '../shared/lesson.js';
 
 dotenv.config({ path: path.join(path.dirname(fileURLToPath(import.meta.url)), '.env') });
 dotenv.config();
@@ -41,22 +42,34 @@ app.post('/api/explain', rateLimit, async (req, res) => {
   if (!LANGS.includes(language)) language = 'Hindi';
   if (!LEVELS.includes(level)) level = 'Diploma';
 
+  const send = (lesson, demo = false) => res.json({ lesson, answer: lessonToText(lesson), demo });
+
   const key = process.env.GEMINI_API_KEY;
-  if (!key || key === 'put_your_key_here') {
-    return res.json({ answer: `Demo lesson (${language}, ${level})\n\n${question}\n\nThis topic can be understood through its definition, components, working principle, advantages, limitations and applications. Add your Gemini API key to server/.env to enable AI-generated explanations.` });
-  }
+  if (!key || key === 'put_your_key_here') return send(demoLesson(question, language, level), true);
+
   try {
     const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
-    const prompt = `Explain this mechanical engineering topic for a ${level} student in ${language}. Use simple language, headings, examples, working steps, applications and a short recap. Topic: ${question}`;
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    const base = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com';
+    const scriptRule = language === 'Hindi' ? 'Write everything in Hindi using Devanagari script.'
+      : language === 'Hinglish' ? 'Write everything in Hinglish: Hindi words in Roman letters mixed with simple English.'
+      : 'Write everything in simple English.';
+    const prompt = `You are a mechanical engineering teacher making a short narrated video lesson for a ${level} student. ${scriptRule}
+Topic or question: ${question}
+Reply with ONLY valid JSON (no markdown, no code fences) in exactly this shape:
+{"title":"short lesson title","scenes":[{"heading":"max 6 words","points":["max 8 words","max 8 words","max 8 words"],"narration":"2 to 3 short spoken sentences, plain text, no symbols","visual":"gear|piston|spring|flow|heat"}],"questions":[{"type":"short or long","q":"an important exam question on this topic","a":"a clear, technically correct model answer"}]}
+Make 5 or 6 scenes in this order: what it is, main parts, how it works step by step, a simple example, applications, quick recap. Pick the visual that best matches each scene.
+Then add 6 to 8 questions that are most likely to be asked in exams on this topic: a mix of short questions (2 to 3 marks, answer in 2 to 4 sentences) and long questions (5 to 8 marks, answer in clear steps). Do not use markdown symbols anywhere.`;
+    const response = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192 } })
     });
     const data = await response.json();
     if (!response.ok) return res.status(response.status).json({ error: data.error?.message || 'AI service error' });
-    const answer = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('\n');
-    res.json({ answer: answer || 'No answer returned.' });
+    const text = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('\n');
+    const lesson = normalizeLesson(text, question);
+    if (!lesson) return res.status(502).json({ error: 'The AI returned an empty answer. Please try again.' });
+    send(lesson);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

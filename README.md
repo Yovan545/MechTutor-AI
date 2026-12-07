@@ -5,11 +5,14 @@
 A free, mobile-first app for learning mechanical engineering topics in Hindi, English or Hinglish.
 
 ## Features
-- Ask mechanical engineering questions
-- Choose language and learning level
-- Demo explanation works without an API key
-- Optional Gemini API integration through a backend
+- Ask any mechanical engineering question (or tap a topic chip)
+- Choose language (Hindi, English, Hinglish) and learning level
+- **Video lesson:** a short narrated lesson with animated scenes (gears, piston, spring, fluid flow, heat), captions, a progress bar, play/pause, next/previous, mute and speed control
+- **Important questions:** the most likely exam questions on the topic (short and long) with model answers
+- Demo lesson works without an API key; real AI lessons use the Gemini API through the backend
 - Responsive dark interface, installable on phones (PWA manifest)
+
+Narration uses the voice built into the phone or browser, so it needs no extra cost. If the phone has no Hindi voice, the lesson still plays with captions.
 
 ## Run locally
 1. Install Node.js 18+.
@@ -28,3 +31,10 @@ Note: GitHub Pages can only host the frontend, not the API server.
 
 ## Security
 Never commit a real `.env` file or API key. The `.gitignore` excludes them.
+
+## Android APK (built by GitHub)
+1. Add the workflow file `.github/workflows/build-apk.yml` (see `build-apk.yml` supplied separately).
+2. Open the repo's **Actions** tab, choose **Build Android APK**, tap **Run workflow**.
+3. After a few minutes, open **Releases** on the repo page and download `MechTutor-AI.apk`.
+
+The APK is a debug-signed build that can be installed directly on a phone. For AI answers inside the app, deploy the server somewhere with HTTPS, then add a repository variable named `API_URL` (Settings, Secrets and variables, Actions, Variables) with the server address and run the workflow again. Without it, the app shows demo answers.
